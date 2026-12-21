@@ -21,6 +21,7 @@ import com.android.systemui.CoreStartable
 import com.android.systemui.LatencyTester
 import com.android.systemui.SliceBroadcastRelayHandler
 import com.android.systemui.accessibility.Magnification
+import com.android.systemui.applocker.AppLockerHelper
 import com.android.systemui.axdynamicbar.domain.AxDynamicBarChipsRefiner
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarManager
 import com.android.systemui.back.domain.interactor.BackActionInteractor
@@ -71,7 +72,6 @@ import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 import dagger.multibindings.IntoSet
 
-import com.axion.applocker.AxAppLockerHelper
 
 /**
  * DEPRECATED: DO NOT ADD THINGS TO THIS FILE. b/427499553
@@ -341,8 +341,8 @@ abstract class SystemUICoreStartableModule {
 
     @Binds
     @IntoMap
-    @ClassKey(AxAppLockerHelper::class)
-    abstract fun bindAxAppLockerHelper(impl: AxAppLockerHelper): CoreStartable
+    @ClassKey(AppLockerHelper::class)
+    abstract fun bindAppLockerHelper(impl: AppLockerHelper): CoreStartable
 
     @Binds
     @IntoMap

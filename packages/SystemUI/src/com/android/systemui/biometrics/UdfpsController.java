@@ -888,11 +888,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
 
         mDisableSmartPixels = mContext.getResources().getBoolean(com.android.systemui.res.R.bool.config_disableSmartPixelsOnUDFPS);
 
-        if (com.android.internal.util.crdroid.Utils.isPackageInstalled(mContext,
-                "com.crdroid.udfps.animations")) {
-            updateUdfpsAnimation();
-            mConfigurationController.addCallback(mConfigurationListener);
-        }
+        updateUdfpsAnimation();
+        mConfigurationController.addCallback(mConfigurationListener);
     }
 
     private void updateUdfpsAnimation() {
@@ -900,7 +897,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             mUdfpsAnimation.removeAnimation();
             mUdfpsAnimation = null;
         }
-        mUdfpsAnimation = new UdfpsAnimation(mContext, mWindowManager, mSensorProps, mAuthController);
+        mUdfpsAnimation = new UdfpsAnimation(mContext, mWindowManager, mSensorProps);
         if (mUdfpsAnimation != null) {
             mUdfpsAnimation.updatePosition();
         }

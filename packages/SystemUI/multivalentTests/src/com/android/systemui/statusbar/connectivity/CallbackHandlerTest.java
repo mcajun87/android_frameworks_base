@@ -128,7 +128,7 @@ public class CallbackHandlerTest extends SysuiTestCase {
                         description,
                         subId,
                         roaming,
-                        true, false, 0);
+                        true);
         mHandler.setMobileDataIndicators(indicators);
         waitForCallbacks();
 

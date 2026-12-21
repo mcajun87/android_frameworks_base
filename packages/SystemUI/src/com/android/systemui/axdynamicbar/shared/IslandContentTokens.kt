@@ -12,8 +12,6 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import com.android.axion.blur.AxBlurSurfaceDefaults
-import com.android.axion.blur.axBlurBackground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -174,15 +172,15 @@ internal fun Modifier.islandBlur(
     fallbackColor: Color,
     tint: Color? = null,
     alpha: Float = LocalBlurAlpha.current,
-    highlightWidth: Dp = AxBlurSurfaceDefaults.HighlightWidth,
+    highlightWidth: Dp = IslandBlurDefaults.HighlightWidth,
 ): Modifier =
-    axBlurBackground(
+    islandBlurBackground(
         enabled = true,
         fallbackColor = fallbackColor,
-        tintColor = tint ?: AxBlurSurfaceDefaults.tintColor(),
+        tintColor = tint ?: IslandBlurDefaults.tintColor(),
         cornerRadius = cornerRadius,
         alpha = alpha,
-        highlight = AxBlurSurfaceDefaults.highlightBrush(),
+        highlight = IslandBlurDefaults.highlightBrush(),
         highlightWidth = highlightWidth,
     )
 

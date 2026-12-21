@@ -57,6 +57,7 @@ import com.android.systemui.EventLogTags;
 import com.android.systemui.Flags;
 import com.android.systemui.activity.data.repository.ActivityIntentRepository;
 import com.android.systemui.animation.ActivityTransitionAnimator;
+import com.android.systemui.applocker.AppLockerHelper;
 import com.android.systemui.assist.AssistManager;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Application;
@@ -92,7 +93,6 @@ import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.wmshell.BubblesManager;
 import com.android.wm.shell.shared.bubbles.logging.BubbleLog;
 
-import com.axion.applocker.AxAppLockerHelper;
 
 import dagger.Lazy;
 
@@ -167,7 +167,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
     private final UserTracker mUserTracker;
     private final FrameworkStatsLogWrapper mFrameworkStatsLogWrapper;
     private final OnUserInteractionCallback mOnUserInteractionCallback;
-    private final AxAppLockerHelper mAxAppLockerHelper;
+    private final AppLockerHelper mAppLockerHelper;
 
     private boolean mIsCollapsingToShowActivityOverLockscreen;
 
@@ -210,7 +210,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             PowerInteractor powerInteractor,
             UserTracker userTracker,
             FrameworkStatsLogWrapper frameworkStatsLogWrapper,
-            AxAppLockerHelper axAppLockerHelper) {
+            AppLockerHelper appLockerHelper) {
         mContext = context;
         mContextInteractor = contextInteractor;
         mMainThreadHandler = mainThreadHandler;
@@ -247,7 +247,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
         mPowerInteractor = powerInteractor;
         mUserTracker = userTracker;
         mFrameworkStatsLogWrapper = frameworkStatsLogWrapper;
-        mAxAppLockerHelper = axAppLockerHelper;
+        mAppLockerHelper = appLockerHelper;
 
         launchFullScreenIntentProvider.registerListener(entry -> launchFullScreenIntent(entry));
     }
@@ -309,7 +309,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                 && row.isOnKeyguard()
                 && sbn.getNotification().extras.getBoolean(
                         AxSandboxManager.EXTRA_NOTIFICATION_APP_LOCKED, false)
-                && mAxAppLockerHelper.needsAuth(sbn.getPackageName(), sbn.getUserId());
+                && mAppLockerHelper.needsAuth(sbn.getPackageName(), sbn.getUserId());
     }
 
     private void openLockedShadeForAppLockedNotification(

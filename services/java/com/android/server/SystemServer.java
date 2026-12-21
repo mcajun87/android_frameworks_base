@@ -1335,7 +1335,7 @@ public final class SystemServer implements Dumpable {
         mSystemServiceManager.startService(ThermalManagerService.class);
         t.traceEnd();
 
-        t.traceBegin("StartAxSandboxService");
+        t.traceBegin("StartSandboxService");
         mSystemServiceManager.startService(new AxSandboxService(mSystemContext, atm));
         t.traceEnd();
 

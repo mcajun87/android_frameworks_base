@@ -97,6 +97,7 @@ import com.android.keyguard.KeyguardSliceView;
 import com.android.systemui.Dependency;
 import com.android.systemui.Dumpable;
 import com.android.systemui.ExpandHelper;
+import com.android.systemui.applocker.AppLockerHelper;
 import com.android.systemui.notifications.ui.YSpace;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -146,7 +147,6 @@ import com.android.systemui.util.ListenerSet;
 import com.android.systemui.util.state.DownstreamObservableState;
 import com.android.systemui.util.state.ObservableState;
 
-import com.axion.applocker.AxAppLockerHelper;
 import android.service.notification.StatusBarNotification;
 
 import com.google.errorprone.annotations.CompileTimeConstant;

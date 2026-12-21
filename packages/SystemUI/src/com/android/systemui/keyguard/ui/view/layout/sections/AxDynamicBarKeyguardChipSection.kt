@@ -5,7 +5,7 @@ import android.content.Context
 import android.transition.TransitionManager
 import android.view.View
 import android.view.ViewGroup
-import com.android.axion.compose.host.AxComposeView
+import com.android.systemui.axdynamicbar.ui.IslandComposeView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.lifecycle.Lifecycle
@@ -80,7 +80,7 @@ constructor(
         constraintLayout.addView(tapCatcher)
 
         // The chip morph draws past the view, towards the collapsed chip below it.
-        val composeView = AxComposeView(context).apply {
+        val composeView = IslandComposeView(context).apply {
             id = chipViewId
             clipChildren = false
             clipToPadding = false
@@ -89,7 +89,7 @@ constructor(
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
-        val composeView: AxComposeView = constraintLayout.requireViewById(chipViewId)
+        val composeView: IslandComposeView = constraintLayout.requireViewById(chipViewId)
 
         if (viewModel.isEnabled.value && viewModel.isKeyguardEnabled.value && viewModel.isOnKeyguard.value) {
             indicationController.setSuppressIndication(true)

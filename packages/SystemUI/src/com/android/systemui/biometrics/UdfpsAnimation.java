@@ -25,7 +25,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.graphics.Bitmap;
@@ -34,14 +33,12 @@ import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
-import android.graphics.Point;
 import android.graphics.drawable.Drawable;
 import android.hardware.fingerprint.FingerprintSensorPropertiesInternal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.os.UserHandle;
-import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.DisplayUtils;
 import android.util.Log;
@@ -54,7 +51,6 @@ import android.graphics.Rect;
 
 import com.android.systemui.Dependency;
 import com.android.systemui.res.R;
-import com.android.systemui.biometrics.AuthController;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 
@@ -63,6 +59,7 @@ import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -82,12 +79,24 @@ public class UdfpsAnimation extends ImageView {
 
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final FrameDrawable mFrameDrawable = new FrameDrawable();
-    private final Bitmap[] mBuffers = new Bitmap[2];
+    // One frame on screen, one waiting for its time and one being decoded.
+    private final Bitmap[] mBuffers = new Bitmap[3];
     private Resources mFrameResources;
     private int[] mFrameIds;
     private int[] mFrameDurations;
     private boolean mOneShot;
     private long mGeneration;
+
+    private float[] mFrameOffsets;
+    private float mCycleMs;
+    private long mStartTime;
+    private int mQueued;
+    private boolean mDecoding;
+    private int mShownSlot = -1;
+    private int mPendingSeq = -1;
+    private int mPendingSlot = -1;
+    private int mNextSeq = -1;
+    private int mNextSlot = -1;
 
     private final WindowManager.LayoutParams mAnimParams = new WindowManager.LayoutParams();
     private WindowManager mWindowManager;
@@ -97,10 +106,7 @@ public class UdfpsAnimation extends ImageView {
     private final int mMaxBurnInOffsetX;
     private final int mMaxBurnInOffsetY;
 
-    private static final String UDFPS_ANIMATIONS_PACKAGE = "com.crdroid.udfps.animations";
-
     private final KeyguardStateController mKeyguardStateController;
-    private final AuthController mAuthController;
     private final FingerprintSensorPropertiesInternal mProps;
 
     private boolean mAnimationAdded = false;
@@ -127,10 +133,9 @@ public class UdfpsAnimation extends ImageView {
     };
 
     public UdfpsAnimation(Context context, WindowManager windowManager,
-           FingerprintSensorPropertiesInternal props, AuthController authController) {
+           FingerprintSensorPropertiesInternal props) {
         super(context);
         mContext = context;
-        mAuthController = authController;
         mProps = props;
 
         mWindowManager = windowManager;
@@ -154,7 +159,11 @@ public class UdfpsAnimation extends ImageView {
         mAnimParams.flags =  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-        mAnimParams.gravity = Gravity.TOP | Gravity.CENTER;
+        mAnimParams.gravity = Gravity.TOP | Gravity.LEFT;
+        // Position against the whole display, not the area below the status bar.
+        mAnimParams.setFitInsetsTypes(0);
+        mAnimParams.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
 
         updatePosition();
 
@@ -174,45 +183,24 @@ public class UdfpsAnimation extends ImageView {
     }
 
     private void updateAnimationStyle() {
-        int value = Settings.System.getIntForUser(mContext.getContentResolver(),
-                Settings.System.UDFPS_ANIM_STYLE, 0, UserHandle.USER_CURRENT);
         mContext.getMainExecutor().execute(() -> {
-            updateAnimationStyle(value);
+            stopFrames();
+            releaseFrames();
+            setBackground(null);
+            if (loadFrames()) {
+                setBackground(mFrameDrawable);
+            }
         });
     }
 
-    private void updateAnimationStyle(int styleIdx) {
-        stopFrames();
-        releaseFrames();
-        setBackground(null);
-        if (styleIdx != 0 && loadFrames(styleIdx)) {
-            setBackground(mFrameDrawable);
-        }
-    }
-
-    private boolean loadFrames(int styleIdx) {
-        Resources mApkResources = null;
-        try {
-            mApkResources = mContext.getPackageManager().getResourcesForApplication(UDFPS_ANIMATIONS_PACKAGE);
-        } catch (PackageManager.NameNotFoundException e) {
-            Log.e(LOG_TAG, "Failed to load package resources", e);
-            return false;
-        }
-        String[] mStyleNames = null;
-        if (mApkResources != null) {
-            int res = mApkResources.getIdentifier("udfps_animation_styles",
-                    "array", UDFPS_ANIMATIONS_PACKAGE);
-            if (res == 0) return false;
-            mStyleNames = mApkResources.getStringArray(res);
-        }
-        if (mStyleNames == null || styleIdx >= mStyleNames.length) {
-            return false;
-        }
-        String drawableName = mStyleNames[styleIdx];
+    private boolean loadFrames() {
+        UdfpsThemes.Resource animation = UdfpsThemes.find(mContext,
+                UdfpsThemes.CATEGORY_ANIMATION, UdfpsThemes.ANIMATION);
+        if (animation == null) return false;
+        Resources mApkResources = animation.getResources();
+        int resId = animation.getId();
+        String drawableName = mApkResources.getResourceName(resId);
         if (DEBUG) Log.i(LOG_TAG, "Updating animation style to:" + drawableName);
-        int resId = mApkResources.getIdentifier(drawableName, "drawable", UDFPS_ANIMATIONS_PACKAGE);
-        if (DEBUG) Log.i(LOG_TAG, "Got resource id: "+ resId +" from package");
-        if (resId == 0) return false;
 
         ArrayList<int[]> frames = new ArrayList<>();
         boolean oneShot = false;
@@ -261,13 +249,31 @@ public class UdfpsAnimation extends ImageView {
 
     private void startFrames() {
         stopFrames();
-        long generation = mGeneration;
-        decodeFrame(0, 0, generation, SystemClock.uptimeMillis());
+        if (mFrameIds == null) return;
+        // Like AnimationDrawable, a frame stays up for at least one display frame.
+        float interval = 1000f / Math.max(
+                mWindowManager.getDefaultDisplay().getRefreshRate(), 1f);
+        mFrameOffsets = new float[mFrameIds.length];
+        float t = 0f;
+        for (int i = 0; i < mFrameIds.length; i++) {
+            mFrameOffsets[i] = t;
+            t += Math.max(1, (float) Math.ceil(mFrameDurations[i] / interval)) * interval;
+        }
+        mCycleMs = t;
+        mStartTime = SystemClock.uptimeMillis();
+        mQueued = -1;
+        decodeNext(mGeneration);
     }
 
     private void stopFrames() {
         mGeneration++;
         mMainHandler.removeCallbacksAndMessages(null);
+        mDecoding = false;
+        mShownSlot = -1;
+        mPendingSeq = -1;
+        mPendingSlot = -1;
+        mNextSeq = -1;
+        mNextSlot = -1;
         mFrameDrawable.setBitmap(null);
     }
 
@@ -275,37 +281,94 @@ public class UdfpsAnimation extends ImageView {
         mFrameIds = null;
         mFrameDurations = null;
         mFrameResources = null;
-        mBuffers[0] = null;
-        mBuffers[1] = null;
+        Arrays.fill(mBuffers, null);
     }
 
-    private void decodeFrame(int index, int slot, long generation, long dueAt) {
+    private int freeSlot() {
+        for (int i = 0; i < mBuffers.length; i++) {
+            if (i != mShownSlot && i != mPendingSlot && i != mNextSlot) return i;
+        }
+        return -1;
+    }
+
+    // Frames are numbered across loops; a decoder that falls behind skips to the current one.
+    private int seqAt(long now) {
+        long elapsed = Math.max(0, now - mStartTime);
+        int cycles = (int) (elapsed / mCycleMs);
+        float offset = elapsed - cycles * mCycleMs;
+        int index = 0;
+        while (index + 1 < mFrameOffsets.length && mFrameOffsets[index + 1] <= offset) index++;
+        return cycles * mFrameIds.length + index;
+    }
+
+    private long dueAt(int seq) {
+        int count = mFrameIds.length;
+        return mStartTime + (long) ((seq / count) * mCycleMs + mFrameOffsets[seq % count]);
+    }
+
+    private void decodeNext(long generation) {
+        if (mDecoding || mFrameIds == null) return;
+        int slot = freeSlot();
+        if (slot < 0) return;
+        int count = mFrameIds.length;
+        int seq = Math.max(mQueued + 1, seqAt(SystemClock.uptimeMillis()));
+        if (mOneShot && seq >= count) {
+            if (mQueued >= count - 1) return;
+            seq = count - 1;
+        }
+        mQueued = seq;
+        mDecoding = true;
         final Resources res = mFrameResources;
-        final int[] ids = mFrameIds;
-        if (res == null || ids == null) return;
+        final int id = mFrameIds[seq % count];
         final Bitmap reuse = mBuffers[slot];
+        final int frameSeq = seq;
         sDecoder.execute(() -> {
-            Bitmap frame = decode(res, ids[index], reuse);
-            if (frame == null) return;
-            mMainHandler.postAtTime(() -> showFrame(index, slot, frame, generation), dueAt);
+            Bitmap frame = decode(res, id, reuse);
+            mMainHandler.post(() -> onDecoded(frameSeq, slot, frame, generation));
         });
     }
 
-    private void showFrame(int index, int slot, Bitmap frame, long generation) {
-        if (generation != mGeneration || mFrameIds == null) return;
-        mBuffers[slot] = frame;
-        mFrameDrawable.setBitmap(frame);
-        int next = index + 1;
-        if (next >= mFrameIds.length) {
-            if (mOneShot) return;
-            next = 0;
+    private void onDecoded(int seq, int slot, Bitmap frame, long generation) {
+        if (generation != mGeneration) return;
+        mDecoding = false;
+        if (frame == null) {
+            Log.w(LOG_TAG, "Failed to decode frame " + seq % mFrameIds.length);
+            return;
         }
-        decodeFrame(next, 1 - slot, generation,
-                SystemClock.uptimeMillis() + mFrameDurations[index]);
+        mBuffers[slot] = frame;
+        if (mPendingSeq < 0) {
+            mPendingSeq = seq;
+            mPendingSlot = slot;
+            scheduleShow(seq, generation);
+        } else {
+            mNextSeq = seq;
+            mNextSlot = slot;
+        }
+        decodeNext(generation);
     }
 
+    private void scheduleShow(int seq, long generation) {
+        long delay = Math.max(0, dueAt(seq) - SystemClock.uptimeMillis());
+        postOnAnimationDelayed(() -> showPending(seq, generation), delay);
+    }
+
+    private void showPending(int seq, long generation) {
+        if (generation != mGeneration || seq != mPendingSeq) return;
+        mShownSlot = mPendingSlot;
+        mFrameDrawable.setBitmap(mBuffers[mShownSlot]);
+        mPendingSeq = mNextSeq;
+        mPendingSlot = mNextSlot;
+        mNextSeq = -1;
+        mNextSlot = -1;
+        if (mPendingSeq >= 0) scheduleShow(mPendingSeq, generation);
+        decodeNext(generation);
+    }
+
+    // Frames ship without a density qualifier; decode them at their own size, as
+    // AnimationDrawable did, instead of scaling them up to the display density.
     private static Bitmap decode(Resources res, int resId, Bitmap reuse) {
         BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inScaled = false;
         options.inMutable = true;
         options.inBitmap = reuse;
         try {
@@ -354,26 +417,18 @@ public class UdfpsAnimation extends ImageView {
         return DisplayUtils.getScaleFactor(mContext);
     }
 
+    // Centers the animation on the sensor. Sensor props are in native resolution.
     public void updatePosition() {
-        Point displaySize = new Point();
-        mWindowManager.getDefaultDisplay().getRealSize(displaySize);
-        boolean isFullResolution = displaySize.y > 3000; 
-        Point udfpsLocation = mAuthController.getUdfpsLocation();
         float scaleFactor = getDisplayFactor();
-        float udfpsRadius = isFullResolution ? mAuthController.getUdfpsRadius() : mProps.getLocation().sensorRadius;
-        float udfpsLocationY = isFullResolution && udfpsLocation != null ? udfpsLocation.y : mProps.getLocation().sensorLocationY;
-        int animationOffset = (int) (mContext.getResources().getDimensionPixelSize(R.dimen.udfps_animation_offset) * scaleFactor);
-        mAnimParams.y = (int) (udfpsLocationY * scaleFactor) - (int) (udfpsRadius * scaleFactor)
-                        - (mAnimationSize / 2) + animationOffset;
+        int centerX = (int) (mProps.getLocation().sensorLocationX * scaleFactor);
+        int centerY = (int) (mProps.getLocation().sensorLocationY * scaleFactor);
+        int animationOffset = (int) (mContext.getResources().getDimensionPixelSize(
+                R.dimen.udfps_animation_offset) * scaleFactor);
+        mAnimParams.x = centerX - mAnimationSize / 2;
+        mAnimParams.y = centerY - mAnimationSize / 2 + animationOffset;
         if (DEBUG) {
-            Log.d(LOG_TAG, "updatePosition: displaySize=" + displaySize + 
-                           ", isFullResolution=" + isFullResolution + 
-                           ", udfpsLocation=" + udfpsLocation + 
-                           ", udfpsRadius=" + udfpsRadius + 
-                           ", scaleFactor=" + scaleFactor + 
-                           ", udfpsLocationY=" + udfpsLocationY + 
-                           ", animationOffset=" + animationOffset + 
-                           ", mAnimParams.y=" + mAnimParams.y);
+            Log.d(LOG_TAG, "updatePosition: center=" + centerX + "," + centerY
+                    + ", scaleFactor=" + scaleFactor + ", animationOffset=" + animationOffset);
         }
     }
 
@@ -421,8 +476,7 @@ public class UdfpsAnimation extends ImageView {
 
     public void removeAnimation() {
         hide();
-        mBuffers[0] = null;
-        mBuffers[1] = null;
+        Arrays.fill(mBuffers, null);
         if (mAnimationAdded) {
             mContext.unregisterReceiver(mIntentReceiver);
             mKeyguardStateController.removeCallback(keyguardStateCallback);
