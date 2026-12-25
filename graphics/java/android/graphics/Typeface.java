@@ -1657,13 +1657,27 @@ public class Typeface {
 
     /** @hide */
     public static void changeFont() {
-        synchronized (sDynamicCacheLock) {
-            sDynamicTypefaceCache.evictAll();
+        String fontFamily = FontController.getCurrentFontFamily();
+        synchronized (SYSTEM_FONT_MAP_LOCK) {
+            if (fontFamily.equals(sAppliedFontName)) {
+                return;
+            }
+            sAppliedFontName = fontFamily;
         }
 
-        String fontFamily = FontController.getCurrentFontFamily();
+        // Entries are keyed by native pointers that may be reused once a font is replaced.
+        clearTypefaceCachesForTestingPurpose();
+        synchronized (sStyledCacheLock) {
+            sStyledTypefaceCache.clear();
+        }
 
         sFontName = fontFamily;
+
+        // Undo the previous override, "sans-serif" may be the selected font.
+        retargetStaticDefaults(null, null);
+        synchronized (SYSTEM_FONT_MAP_LOCK) {
+            sSystemFontMap.put(DEFAULT_FAMILY, SANS_SERIF);
+        }
 
         // Use FontController's fallback resolver to handle family-list
         // entries (e.g. google-sans-flex) that may not register in
@@ -1687,6 +1701,8 @@ public class Typeface {
         }
     }
 
+    @GuardedBy("SYSTEM_FONT_MAP_LOCK")
+    private static String sAppliedFontName;
     private static Typeface sOriginalDefault;
     private static Typeface sOriginalDefaultBold;
 
@@ -1748,6 +1764,9 @@ public class Typeface {
         synchronized (SYSTEM_FONT_MAP_LOCK) {
             sSystemFontMap.clear();
             sSystemFontMap.putAll(systemFontMap);
+            sAppliedFontName = null;
+            sOriginalDefault = null;
+            sOriginalDefaultBold = null;
 
             // We can't assume DEFAULT_FAMILY available on Roboletric.
             if (sSystemFontMap.containsKey(DEFAULT_FAMILY)) {
