@@ -66,6 +66,7 @@ import android.content.IntentFilter;
 import android.content.pm.UserInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.hardware.biometrics.BiometricSourceType;
 import android.os.BatteryManager;
@@ -150,6 +151,10 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import javax.inject.Inject;
+
+import kotlinx.coroutines.flow.MutableStateFlow;
+import kotlinx.coroutines.flow.StateFlow;
+import kotlinx.coroutines.flow.StateFlowKt;
 
 /**
  * Controls the indications and error messages shown on the Keyguard
@@ -247,6 +252,9 @@ public class KeyguardIndicationController {
     private boolean mEnableBatteryDefender;
     private boolean mBatteryDead;
     private boolean mIncompatibleCharger;
+    private final MutableStateFlow<String> mPowerIndicationFlow =
+            StateFlowKt.MutableStateFlow("");
+    private final ContentObserver mBatteryInfoObserver;
     private float mChargingWattage;
     private int mBatteryLevel = -1;
     private boolean mBatteryPresent = true;
@@ -455,6 +463,13 @@ public class KeyguardIndicationController {
             }
         };
 
+        mBatteryInfoObserver = new ContentObserver(mHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                updatePowerIndicationFlow();
+            }
+        };
+
         mHideTransientMessageHandler = new AlarmTimeout(
                 alarmManager,
                 this::hideTransientIndication,
@@ -486,6 +501,9 @@ public class KeyguardIndicationController {
         mDockManager.addAlignmentStateListener(
                 alignState -> mExecutor.execute(() -> handleAlignStateChanged(alignState)));
         mKeyguardUpdateMonitor.registerCallback(getKeyguardCallback());
+        mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.LOCKSCREEN_BATTERY_INFO), false,
+                mBatteryInfoObserver, UserHandle.USER_ALL);
         mStatusBarStateController.addCallback(mStatusBarStateListener);
         mKeyguardStateController.addCallback(mKeyguardStateCallback);
 
@@ -555,12 +573,17 @@ public class KeyguardIndicationController {
             mBroadcastReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
+                    if (Intent.ACTION_LOCALE_CHANGED.equals(intent.getAction())) {
+                        updatePowerIndicationFlow();
+                        return;
+                    }
                     updateOrganizedOwnedDevice();
                 }
             };
             IntentFilter intentFilter = new IntentFilter();
             intentFilter.addAction(DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED);
             intentFilter.addAction(Intent.ACTION_USER_REMOVED);
+            intentFilter.addAction(Intent.ACTION_LOCALE_CHANGED);
             mBroadcastDispatcher.registerReceiver(mBroadcastReceiver, intentFilter);
         }
 
@@ -592,10 +615,25 @@ public class KeyguardIndicationController {
         mHideBiometricMessageHandler.cancel();
         mHideTransientMessageHandler.cancel();
         mBroadcastDispatcher.unregisterReceiver(mBroadcastReceiver);
+        mContext.getContentResolver().unregisterContentObserver(mBatteryInfoObserver);
     }
 
     public String getPowerChargingString() {
         return computePowerChargingStringIndication();
+    }
+
+    /** The power indication shown on the lock screen, empty when there is none. */
+    public StateFlow<String> getPowerIndicationFlow() {
+        return mPowerIndicationFlow;
+    }
+
+    private void updatePowerIndicationFlow() {
+        mPowerIndicationFlow.setValue(
+                shouldShowPowerIndication() ? computePowerIndication() : "");
+    }
+
+    private boolean shouldShowPowerIndication() {
+        return mBatteryPresent && (mPowerPluggedIn || mEnableBatteryDefender);
     }
 
     private void handleAlignStateChanged(int alignState) {
@@ -764,7 +802,7 @@ public class KeyguardIndicationController {
     }
 
     private void updateLockScreenBatteryMsg(boolean animate) {
-        if (mBatteryPresent && (mPowerPluggedIn || mEnableBatteryDefender)) {
+        if (shouldShowPowerIndication()) {
             String powerIndication = computePowerIndication();
             if (DEBUG_CHARGING_SPEED) {
                 powerIndication += ",  " + (mChargingWattage / mCurrentDivider) + " mW";
@@ -1748,6 +1786,7 @@ public class KeyguardIndicationController {
             }
 
             updateBatteryInfoPolling();
+            updatePowerIndicationFlow();
 
             mKeyguardLogger.logRefreshBatteryInfo(isChargingOrFull, mPowerPluggedIn, mBatteryLevel,
                     mBatteryDefender);
@@ -1992,6 +2031,7 @@ public class KeyguardIndicationController {
 
         @Override
         public void onUserSwitchComplete(int userId) {
+            updatePowerIndicationFlow();
             if (mVisible) {
                 updateDeviceEntryIndication(false);
             }

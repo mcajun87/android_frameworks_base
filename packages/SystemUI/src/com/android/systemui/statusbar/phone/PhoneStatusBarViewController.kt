@@ -105,6 +105,8 @@ private constructor(
     private var extraTopDp = 0
     private var extraEndDp = 0
 
+    private val prepareShadeWindow = Runnable { shadeController.prepareShadeWindow() }
+
     // Creates a [View.OnTouchListener] that only handles mouse click events.
     private fun createMouseClickListener(onClick: () -> Unit): View.OnTouchListener =
         object : View.OnTouchListener {
@@ -300,6 +302,12 @@ private constructor(
                 PhoneStatusBarViewTouchHandler()
             }
         )
+        if (!SceneContainerFlag.isEnabled) {
+            mView.setTouchEndListener {
+                mView.removeCallbacks(prepareShadeWindow)
+                mView.post { shadeController.cancelShadeWindowPreparation() }
+            }
+        }
         statusBarContentInsetsProvider?.let {
             mView.setHasCornerCutoutFetcher { it.currentRotationHasCornerCutout() }
             mView.setInsetsFetcher { it.getStatusBarContentInsetsForCurrentRotation() }
@@ -368,6 +376,15 @@ private constructor(
 
         override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
             StatusBarEventForwardingModernization.assertInLegacyMode()
+
+            // Lets the shade window lay out between the finger landing and the drag starting.
+            if (
+                !SceneContainerFlag.isEnabled &&
+                    event.actionMasked == MotionEvent.ACTION_DOWN &&
+                    shadeViewController.isViewEnabled
+            ) {
+                mView.post(prepareShadeWindow)
+            }
 
             if (event.action == MotionEvent.ACTION_DOWN) {
                 dispatchEventToShadeDisplayPolicy(event)
