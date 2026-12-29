@@ -148,7 +148,8 @@ object ThemeIconController {
         }
         val ids = wifiResIds ?: return -1
         for (i in ids.indices) {
-            if (ids[i] == resId) return i
+            // ic_wifi_3 is full signal
+            if (ids[i] == resId) return if (i == 3) 4 else i
         }
         return -1
     }
