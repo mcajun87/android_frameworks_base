@@ -13,7 +13,7 @@ import com.android.internal.R as InternalR
 import com.android.settingslib.R as SettingsLibR
 import com.android.systemui.res.R
 
-/** Maps tile icons to the drawables that icon packs and Wi-Fi styles actually ship. */
+/** Maps tile and status bar signal icons to the drawables that themes actually ship. */
 object ThemedTileIcons {
 
     private val WIFI_SIGNAL =
@@ -41,13 +41,13 @@ object ThemedTileIcons {
     }
 
     private fun loadIfOverlaid(context: Context, resId: Int, fallbackId: Int): Drawable? =
-        if (!isOverlaid(context, resId) && isOverlaid(context, fallbackId)) {
-            context.getDrawable(fallbackId)
-        } else {
-            null
-        }
+        if (isOverlaid(context, resId)) null else getOverlaidDrawable(context, fallbackId)
 
-    private fun isOverlaid(context: Context, resId: Int): Boolean {
+    /** Returns the drawable for [resId] only if an overlay replaces it. */
+    fun getOverlaidDrawable(context: Context, resId: Int): Drawable? =
+        if (isOverlaid(context, resId)) context.getDrawable(resId) else null
+
+    fun isOverlaid(context: Context, resId: Int): Boolean {
         val value = TypedValue()
         context.resources.getValue(resId, value, true)
         return context.assets.apkAssets.getOrNull(value.assetCookie - 1)?.isOverlay == true
