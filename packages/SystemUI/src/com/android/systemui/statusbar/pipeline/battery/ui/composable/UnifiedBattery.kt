@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.booleanResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -448,6 +449,7 @@ fun CircleBatteryBody(
     contentDescription: String = "",
 ) {
     val colorError = MaterialTheme.colorScheme.error
+    val isMonochromeDisplay = booleanResource(R.bool.config_monochromeDisplay)
     val textMeasurer = rememberTextMeasurer()
 
     Canvas(modifier = modifier, contentDescription = contentDescription) {
@@ -466,11 +468,13 @@ fun CircleBatteryBody(
         // Draw colored arc representing charge level
         if (level != null && level > 0) {
             drawArc(
-                if (attr is BatteryGlyph.Bolt || attr is BatteryGlyph.Defend) {
-                    BatteryColors.DarkTheme.Charging.fill
-                } else if (attr is BatteryGlyph.Plus) {
-                    BatteryColors.DarkTheme.PowerSave.fill
-                } else if (level <= 20) {
+                if (
+                    attr is BatteryGlyph.Bolt ||
+                        attr is BatteryGlyph.Defend ||
+                        attr is BatteryGlyph.Plus
+                ) {
+                    colors.fill
+                } else if (level <= 20 && !isMonochromeDisplay) {
                     colorError
                 } else {
                     colors.attribution
